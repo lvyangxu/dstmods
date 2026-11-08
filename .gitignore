@@ -1,0 +1,15 @@
+# Mod 打包产物 / 临时文件
+*.zip
+*.rar
+*.7z
+
+# 系统 / 编辑器
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# 本地游戏日志
+*.log
