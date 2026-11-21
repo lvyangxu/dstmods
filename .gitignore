@@ -1,9 +1,20 @@
-# Mod 打包产物 / 临时文件
+# ===== 构建/打包产物 =====
 *.zip
 *.rar
 *.7z
 
-# 系统 / 编辑器
+# 例外：mod 需要随仓库分发的动画包
+!pet-cat/anim/*.zip
+!pet-cat/art-archive/**/*.zip
+
+# ===== 临时输出（体积大，不入库）=====
+/dist/
+/tools/anim-render/node_modules/
+/tools/anim-render/.pnpm-store/
+__pycache__/
+*.pyc
+
+# ===== 系统 / 编辑器 =====
 Thumbs.db
 desktop.ini
 .DS_Store
@@ -11,5 +22,7 @@ desktop.ini
 .idea/
 *.swp
 
-# 本地游戏日志
+# ===== 本地日志 / 状态 =====
 *.log
+notify.log
+gui_state.json

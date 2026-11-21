@@ -1,0 +1,9 @@
+﻿{
+  "name": "anim-render",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "dependencies": {
+    "@driftee/dstjs": "0.2.0"
+  }
+}

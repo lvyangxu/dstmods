@@ -1,0 +1,89 @@
+{
+  "bank": "petcat",
+  "build": "petcat",
+  "symbol": "petcat",
+  "scale": 2.6,
+  "animations": [
+    {
+      "name": "idle_loop",
+      "fps": 8,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_0.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_1.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_2.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_3.png"
+      ]
+    },
+    {
+      "name": "walk_loop",
+      "fps": 12,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_walk\\walk_0.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_walk\\walk_1.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_walk\\walk_2.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_walk\\walk_3.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_walk\\walk_4.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_walk\\walk_5.png"
+      ]
+    },
+    {
+      "name": "walk_pre",
+      "fps": 12,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_walk\\walk_0.png"
+      ]
+    },
+    {
+      "name": "walk_pst",
+      "fps": 12,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_walk\\walk_5.png"
+      ]
+    },
+    {
+      "name": "atk",
+      "fps": 15,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_atk\\atk_0.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_atk\\atk_1.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_atk\\atk_2.png"
+      ]
+    },
+    {
+      "name": "hit",
+      "fps": 10,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_0.png"
+      ]
+    },
+    {
+      "name": "death",
+      "fps": 6,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_0.png",
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_3.png"
+      ]
+    },
+    {
+      "name": "frozen",
+      "fps": 8,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_0.png"
+      ]
+    },
+    {
+      "name": "frozen_loop_pst",
+      "fps": 8,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_0.png"
+      ]
+    },
+    {
+      "name": "electrocute",
+      "fps": 8,
+      "frames": [
+        "E:\\dev\\dstmods\\dist\\sprites\\t_idle\\idle_0.png"
+      ]
+    }
+  ]
+}
