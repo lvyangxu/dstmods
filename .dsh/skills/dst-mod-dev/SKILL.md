@@ -340,3 +340,80 @@ Down x8, Enter
 **窗口模式**：把 `client.ini` 的 `windowed_width/height` 改成 2560x1440、
 `window_x/y` 改 100，重启游戏即可得到普通窗口（截图 1:1，无缩放误差）。
 配置文件：`%USERPROFILE%\Documents\Klei\DoNotStarveTogether\<userid>\client.ini`（改前先备份）。
+
+## 22. 换机实测：鼠标 + 控制台都能用（2026-11-21，`C:\SteamLibrary` 安装、1920x1080@125%）
+
+上一节（§20/§21）的结论要按机器区分。这台机器上 **`SetCursorPos` + `mouse_event` 左键点击是有效的**，
+`keybd_event` 发普通按键（方向键/Enter/Q/E/空格）也有效；只有 **`~`（反引号）会被中文输入法吞掉**。
+
+### 22.1 现成脚本（仓库里，直接跑）
+
+```powershell
+python tools/dst_io.py state                 # 窗口矩形 / 是否前台
+python tools/dst_io.py shot out.png          # 截图（1:1，含标题栏；坐标就用截图坐标，无偏移）
+python tools/dst_io.py click X Y             # 左键（rclick 右键 / hover 悬停看 tooltip）
+python tools/dst_io.py key down enter        # 按键
+python tools/dst_console.py "print([[hi]])"  # 控制台执行一行 Lua
+```
+
+### 22.2 控制台怎么打开（关键）
+
+```text
+keybd_event(VK_OEM_3)                  -> 打不开（输入法吃掉）
+PostMessage(WM_KEYDOWN, 0xC0, 0x00290001) + WM_KEYUP -> 稳定打开"日志+输入框"面板
+```
+
+打开后逐字符 `PostMessage(hwnd, WM_CHAR, ord(ch), 1)` 输入，`WM_KEYDOWN VK_RETURN` 执行（面板自动关）。
+**`"` 会被吞掉**，字符串一律写 `[[...]]`（`tools/dst_console.py` 已封装好）。
+
+控制台是**服务端**上下文：`c_find`、`SpawnPrefab`、`ThePlayer`（真身，不是镜像）都能用。
+
+### 22.3 进世界的坑：大厅按钮被手柄模式隐藏
+
+`LobbyScreen` 里如果 `TheInput:ControllerAttached()` 为真（虚拟手柄/远控软件都可能触发），
+「返回」「出发！」两个按钮会被 `Hide()` —— 截图里根本看不到，"出发!"点不到不是坐标问题。
+
+```lua
+TheFrontEnd.screenstack[1].next_button:onclick()   -- 翻页，一直翻到衣柜页
+```
+
+衣柜页右下角「出发！」(~1154,711) 用鼠标点即可进世界。
+
+### 22.4 其他实测技巧
+
+- **变鬼自救**：`ThePlayer:PushEvent([[respawnfromghost]], {})`（会打一条"复活自: 恶作剧"，物品清空）。
+- **喂食/战斗测试**（不用配方）：
+  ```lua
+  local c=c_find([[petcat]]) local x,y,z=c.Transform:GetWorldPosition()
+  local m=SpawnPrefab([[meat]]) m.Transform:SetPosition(x+0.5,0,z)     -- 喂
+  local s=SpawnPrefab([[spider]]) s.Transform:SetPosition(x+2,0,z)     -- 打
+  ```
+- **项圈丢弃**：`ThePlayer.components.inventory:DropItem(那件物品)` 比鼠标拖更快，1.2s 后判定遣散。
+- **昼夜眼睛**：夜里看不见猫，直接 `c.AnimState:SetBuild([[petcat_night]])` 对比贴图即可。
+- **`ms_setclocksegs` 改昼夜不持久**：世界设置页/世界重生成会把 `day` 覆盖回 `default`，
+  运行时 Push 也只能维持一小会儿，别指望它做"永久白天"。
+- **失焦自动暂停**：日志出现 `Server Autopaused` 时游戏时间不走，凡是"等 N 秒"的判定都要
+  用 `GetTime()` 差值算，别用墙钟。
+- **测"护主"要把自动索敌关掉**：`RetargetFn` 的优先级是 ① 主人当前目标 ② 主人的 `lastattacker` ③ 自己 12 格内的敌人，
+  所以猫只要靠近怪就会自己去打，看不出是不是护主。做法：控制台 `PETCAT_SETTINGS.aggro_dist = 1`（关掉 ③），
+  把猫 `Transform:SetPosition` 到 20 格外，再放蜘蛛咬主人，看猫的 `combat.target` 何时变成蜘蛛（约 0.5~1 秒内）。
+  测完记得改回 `12`。负向对照：猫身边放兔子/鸟，`target` 应保持 nil。
+- **`widgets/itemtile` 自绘槽位 UI 不可靠**：`AddClassPostConstruct("widgets/itemtile")` 能跑、
+  客户端 `item._hp_pct` 也有值（用 `displaynamefn` 能读到就说明有），但自绘图标/数字会被物品图压住、
+  64px 格子里挤不下，而且原版 `SetPercent` 会把百分比重新显示出来。**数值放物品名字里最省事**。
+- **宠物"层级不对"先查深度排序**：DST 世界实体是按**世界 z**（不是屏幕深度）排的，同 z 时先创建的实体赢。
+  所以宠物和主人并排站时会被主人挡住。最省事的修法是让跟随停靠点偏 `(0.55, 0)`（世界 +x = 画面下方），
+  让宠物深度永远比主人靠前一点；顺手把碰撞半径跟原版对齐（`MakeCharacterPhysics(inst, 1, .5)`），不然它会钻到主人身体里。
+- **挥爪"打空气"三个原因**：攻击距离太远（`combat:SetRange(2.5,3)` → 改 `1.4,1.8`）、
+  伤害排在动画最前面（atk 只有 3 帧，`TimeEvent(1*FRAMES)` 等于没抬手就结算）、出手前不转身。
+  正解：自己写 attack 状态，`onenter` 里 `FacePoint(target)`，
+  伤害用 `GetCurrentAnimationLength() * 0.55` 定时触发（在 onupdate 里比时间），别用固定帧。
+- **给非玩家生物加护甲**：`inst.components.health:SetAbsorptionAmount(0.0~1.0)` 就是玩家的那套减伤，
+  实测 `DoDelta(-40)` 在 0.5 时只掉 20。
+- **宠物"卡住"别用距离判断**：`locomotor` 被物理碰撞顶住时 `HasDestination()` 仍是 true、SG 还在 `walk`，
+  但位移是 0。正确做法：1 秒采样，只在「有目的地 + 该动（不在 sleep/eat/attack/hit/busy、没有近处目标、
+  离主人 >3 格）+ 位移 < 0.15 格」连续 3 次时才算卡住。恢复阶梯：先 `FindWalkableOffset` 原地挪 1.5 格，
+  10 秒内又卡再传到主人身边（**必须确认主人脚下是陆地**）。
+- **船的判定**：`TheWorld.Map:GetPlatformAtPoint(x, z)` 返回脚下的船（没有就是陆地/海）。
+  主人上船时不要让猫传送，改成 `inst.components.embarker:SetEmbarkable(boat)` + `:Embark()` 跳上去；
+  `Map:IsOceanAtPoint` 只表示"这片是海"，站在船上也会是 true，所以要先用 GetPlatformAtPoint 排除。

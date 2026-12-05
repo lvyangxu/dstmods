@@ -21,7 +21,30 @@ local ASSETS =
     Asset("ANIM", "anim/petcat_day.zip"),
     Asset("ANIM", "anim/petcat_night.zip"),
     Asset("SOUND", "sound/catcoon.fsb"),
+    -- 自家猫的叫声（FMOD 事件工程 + 采样包，用 FMOD Designer 4.44.64 编译）
+    -- 先挂采样包、再挂事件工程：bank 先就位，fev 里的 sounddef 才能找到采样。
+    Asset("SOUND", "sound/petcat_meow.fsb"),
+    Asset("SOUNDPACKAGE", "sound/petcat_meow.fev"),
 }
+
+-- ===== 猫叫 =====
+-- 事件路径 = 工程名/事件组/事件名
+local MEOW_VIGILANT = "petcat_meow/petcat/vigilant"  -- 发现危险时的长嚎
+local MEOW_HURT     = "petcat_meow/petcat/hurt"      -- 挨打时的短叫
+
+local MEOW_WARNED = false
+local function PlayMeow(inst, event, volume)
+    if inst == nil or inst.SoundEmitter == nil then
+        return
+    end
+    local ok, err = pcall(function()
+        inst.SoundEmitter:PlaySound(event, nil, volume or 0.9)
+    end)
+    if not ok and not MEOW_WARNED then
+        MEOW_WARNED = true
+        print("[pet-cat] 猫叫音效加载失败: " .. tostring(err))
+    end
+end
 
 local PREFABS = {}
 
@@ -214,7 +237,7 @@ local function fn()
 
     inst.Transform:SetTwoFaced()
 
-    MakeCharacterPhysics(inst, 1, .4)
+    MakeCharacterPhysics(inst, 1, .5)   -- 半径和原版野猫/兔子一致，别让它糊在主人身上
 
     -- 白天竖瞳 / 夜晚圆瞳：两套 build 动画数据完全一致，只换贴图
     local function EyeBuildName()
@@ -278,6 +301,8 @@ local function fn()
     inst:AddComponent("health")
     inst.components.health:SetMaxHealth(settings.health or 200)
     inst.components.health:SetPercent(1)   -- 出生满血（否则只有默认的一小截）
+    -- 护甲：health 组件的吸收减免（和玩家护甲同一套），modinfo 里可调 0/25/50/75%
+    inst.components.health:SetAbsorptionAmount(settings.armor or 0.5)
 
     inst:AddComponent("combat")
     inst:ListenForEvent("onattackother", function(inst, data)
@@ -287,11 +312,15 @@ local function fn()
         end
     end)
     inst.components.combat:SetDefaultDamage(settings.damage or 50)
-    inst.components.combat:SetRange(2.5, 3)
+    -- 攻击距离：猫只有 1 格多宽，2.5 格开外挥爪看起来像"打空气"。
+    -- 收窄到 1.4/1.8，它会贴到猎物跟前再出手，动画和命中点才连得上。
+    inst.components.combat:SetRange(1.4, 1.8)
     inst.components.combat:SetAttackPeriod(2)
     inst.components.combat:SetRetargetFunction(1, RetargetFn)
     inst.components.combat:SetKeepTargetFunction(KeepTargetFn)
-    inst.components.combat:SetHurtSound("dontstarve_DLC001/creatures/catcoon/hurt")
+    -- 受伤声改由下面的 healthdelta 里按概率播放（自家猫的叫声），
+    -- 所以这里不再挂原版 catcoon 的固定挨打音，避免两声叠在一起。
+    inst.components.combat:SetHurtSound(nil)
 
     inst:AddComponent("lootdropper") -- SG 的死亡状态会调用 DropDeathLoot，必须有
 
@@ -328,6 +357,26 @@ local function fn()
     inst:SetStateGraph("SGpetcat")
 
     inst:ListenForEvent("death", OnDeath)
+
+    -- ===== 危险警戒喵：锁定到新敌人的那一刻叫一声 =====
+    -- 冷却默认 8 秒（GetSettings().meow_cd 可覆盖），避免被一群怪围着时连环叫。
+    inst._meow_vigilant_cd = 0
+    inst._meow_prev_target = nil
+    inst:DoPeriodicTask(0.5, function(inst)
+        if inst.components == nil or inst.components.combat == nil then
+            return
+        end
+        if inst.components.health ~= nil and inst.components.health:IsDead() then
+            return
+        end
+        local target = inst.components.combat:GetTarget()
+        local prev = inst._meow_prev_target
+        inst._meow_prev_target = target
+        if target ~= nil and target ~= prev and GetTime() >= (inst._meow_vigilant_cd or 0) then
+            inst._meow_vigilant_cd = GetTime() + (GetSettings().meow_cd or 8)
+            PlayMeow(inst, MEOW_VIGILANT, 1)
+        end
+    end)
 
     -- ===== petcat_food_logic: 饥饿值 / 分级提示 / 饿跑 / 攻击力随饱食度 =====
     local BASE_DAMAGE = GetSettings().damage or 50
@@ -568,6 +617,13 @@ local function fn()
     inst:ListenForEvent("healthdelta", function(inst, data)
         if data ~= nil and data.amount ~= nil and data.amount < 0 then
             inst._last_combat_time = GetTime()
+            -- 受伤喵：大伤害(>=8)必响，小擦伤 65% 响，0.35 秒内不重复
+            local dmg = -data.amount
+            local now = GetTime()
+            if now >= (inst._meow_hurt_cd or 0) and (dmg >= 8 or math.random() < 0.65) then
+                inst._meow_hurt_cd = now + 0.35
+                PlayMeow(inst, MEOW_HURT, 0.85)
+            end
             if inst._sleeping then
                 inst._sleeping = false
                 if inst.sg ~= nil and inst.sg:HasStateTag("sleeping") then
@@ -654,27 +710,67 @@ local function fn()
     -- ===== /petcat_sleep_logic =====
 
 
-    -- ===== petcat_water_guard：卡在水上/不可通行处时自己回到主人身边 =====
+    -- ===== petcat_boat_helpers：船 / 陆地的判定（water_guard 和 stuck_guard 共用）=====
+    local function GetPlatformAt(x, z)
+        local map = TheWorld ~= nil and TheWorld.Map or nil
+        return map ~= nil and map:GetPlatformAtPoint(x, z) or nil
+    end
+
+    local function IsOnLand(x, z)
+        local map = TheWorld ~= nil and TheWorld.Map or nil
+        if map == nil then
+            return false
+        end
+        return map:IsPassableAtPoint(x, 0, z)
+            and not map:IsOceanAtPoint(x, 0, z)
+            and not map:IsImpassableTileAtPoint(x, 0, z)
+            and map:GetPlatformAtPoint(x, z) == nil
+    end
+
+    -- 主人上了船、猫还在岸上：跳上同一条船（embarker 会把它挪到登船点）
+    local function TryBoardLeaderBoat(inst, leader)
+        local embarker = inst.components.embarker
+        if embarker == nil or leader == nil or not leader:IsValid() then
+            return false
+        end
+        local lx, ly, lz = leader.Transform:GetWorldPosition()
+        local boat = GetPlatformAt(lx, lz)
+        if boat == nil or not boat:IsValid() then
+            return false
+        end
+        if inst:GetDistanceSqToInst(boat) > 64 then      -- 8 格内才值得跳
+            return false
+        end
+        local ok = pcall(function()
+            embarker:SetEmbarkable(boat)
+            embarker:Embark()
+        end)
+        if ok then
+            print("[pet-cat] 猫跟着跳上了主人的船")
+        end
+        return ok
+    end
+    -- ===== /petcat_boat_helpers =====
+
+
+    -- ===== petcat_water_guard：被挤到水上/不可通行处时自己回到主人身边 =====
     inst._water_guard = inst:DoPeriodicTask(2.0, function(inst)
         if inst.components == nil or inst.components.health == nil then return end
         if inst.components.health:IsDead() or inst._leaving or inst._banished then return end
         if inst._fleeing or inst._summoning then return end
-        local map = TheWorld ~= nil and TheWorld.Map or nil
-        if map == nil then return end
         local x, y, z = inst.Transform:GetWorldPosition()
-        local on_land = map:IsPassableAtPoint(x, 0, z)
-            and not map:IsOceanAtPoint(x, 0, z)
-            and not map:IsImpassableTileAtPoint(x, 0, z)
-        if on_land then return end
+        if GetPlatformAt(x, z) ~= nil then return end      -- 在船上：这是正常站位
+        if IsOnLand(x, z) then return end
         local leader = inst.components.follower ~= nil and inst.components.follower:GetLeader() or nil
-        if leader ~= nil and leader:IsValid() then
-            local lx, ly, lz = leader.Transform:GetWorldPosition()
-            if map:IsPassableAtPoint(lx, 0, lz) and not map:IsOceanAtPoint(lx, 0, lz) then
-                inst.Transform:SetPosition(lx, 0, lz)
-                if inst.components.locomotor ~= nil then
-                    inst.components.locomotor:Stop()
-                end
+        if leader == nil or not leader:IsValid() then return end
+        local lx, ly, lz = leader.Transform:GetWorldPosition()
+        if IsOnLand(lx, lz) then
+            inst.Transform:SetPosition(lx, 0, lz)
+            if inst.components.locomotor ~= nil then
+                inst.components.locomotor:Stop()
             end
+        else
+            TryBoardLeaderBoat(inst, leader)
         end
     end)
     -- ===== /petcat_water_guard =====
@@ -691,36 +787,109 @@ local function fn()
     end)
 
 
-    -- ===== petcat_stuck_guard：卡在建筑/门上时回到主人身边 =====
-    inst._last_pos_check = nil
-    inst._stuck_task = inst:DoPeriodicTask(3.0, function(inst)
+    -- ===== petcat_stuck_guard：卡住检测（"想走过去、但一直没进展"才算）=====
+    -- 为什么不能只用"离主人多远"判断：
+    --   * 打架时会站着不动            -> 看 combat.target
+    --   * 睡觉 / 吃饭 / 挨打 / 挥爪    -> 看 SG 状态
+    --   * 主人在船上、猫在岸上        -> 看脚底下是不是船（该上船，不是卡住）
+    --   * 刚停下还没下令              -> 看 locomotor 有没有目的地
+    -- 只有「有目的地 + 该动 + 连续 3 秒位移 < 0.15 格」才判定卡住。
+    local STUCK_MIN_MOVE_SQ = 0.15 * 0.15
+    local STUCK_TRIGGER = 3        -- 连续 3 秒没动 -> 判定卡住，先自救
+    -- 自救后 10 秒内又卡住 = 挪一下没用 -> 直接传送到主人身边（前提：主人在陆地）
+    local STUCK_IDLE_STATES = { sleep = true, eat = true, refuse = true, attack = true, hit = true }
+
+    inst._stuck_last = nil
+    inst._stuck_n = 0
+    inst._stuck_task = inst:DoPeriodicTask(1.0, function(inst)
         if inst.components == nil or inst.components.health == nil then return end
-        if inst.components.health:IsDead() or inst._leaving or inst._banished then return end
-        if inst._fleeing or inst._summoning then return end
-        if PETCAT_DEBUG_AGGRO then return end   -- 调试战斗中不要传送
-        local leader = inst.components.follower ~= nil and inst.components.follower:GetLeader() or nil
-        if leader == nil or not leader:IsValid() then return end
+        if inst.components.health:IsDead() or inst._leaving or inst._banished
+            or inst._fleeing or inst._summoning then
+            inst._stuck_n = 0
+            inst._stuck_last = nil
+            return
+        end
+
         local x, y, z = inst.Transform:GetWorldPosition()
-        local dist_sq = inst:GetDistanceSqToInst(leader)
-        local moved = false
-        if inst._last_pos_check ~= nil then
-            local px, pz = inst._last_pos_check[1], inst._last_pos_check[2]
-            moved = (x - px) ^ 2 + (z - pz) ^ 2 > 1.0
+        local last = inst._stuck_last
+        inst._stuck_last = { x = x, z = z }
+
+        local follower = inst.components.follower
+        local leader = follower ~= nil and follower:GetLeader() or nil
+        if leader == nil or not leader:IsValid() then
+            inst._stuck_n = 0
+            return
         end
-        inst._last_pos_check = { x, z }
-        -- 离主人超过 12 格且连续 2 次检查都没动 -> 才认为卡住
-        if moved then
-            inst._stuck_count = 0
-        else
-            inst._stuck_count = (inst._stuck_count or 0) + 1
+
+        local sg = inst.sg
+        local state_name = sg ~= nil and sg.currentstate ~= nil and sg.currentstate.name or nil
+        if (state_name ~= nil and STUCK_IDLE_STATES[state_name])
+            or (sg ~= nil and sg:HasStateTag("busy")) then
+            inst._stuck_n = 0
+            return
         end
-        if dist_sq > 256 and inst._stuck_count >= 3 then
-            inst._stuck_count = 0
-            local lx, ly, lz = leader.Transform:GetWorldPosition()
-            local offset = FindWalkableOffset(Vector3(lx, 0, lz), math.random() * 2 * math.pi, 3, 8, true)
-            if offset ~= nil then
-                inst.Transform:SetPosition(lx + offset.x, 0, lz + offset.z)
-                print("[pet-cat] 猫卡住了，已传送到主人身边")
+
+        local combat = inst.components.combat
+        if combat ~= nil and combat.target ~= nil
+            and inst:GetDistanceSqToInst(combat.target) <= 36 then
+            inst._stuck_n = 0          -- 正打得起劲（或正要出手）
+            return
+        end
+
+        if inst:GetDistanceSqToInst(leader) <= 9 then
+            inst._stuck_n = 0          -- 已经在主人 3 格内
+            return
+        end
+
+        local lx, ly, lz = leader.Transform:GetWorldPosition()
+        local on_boat = GetPlatformAt(x, z) ~= nil
+        local leader_on_boat = GetPlatformAt(lx, lz) ~= nil
+        if not on_boat and (leader_on_boat or not IsOnLand(lx, lz)) then
+            inst._stuck_n = 0          -- 主人在船上/海上：该做的是等船或上船
+            TryBoardLeaderBoat(inst, leader)
+            return
+        end
+
+        local loco = inst.components.locomotor
+        if loco == nil or not loco:HasDestination() then
+            inst._stuck_n = 0          -- 没在寻路（follow_task 会在需要时下令）
+            return
+        end
+
+        if last ~= nil and (x - last.x) ^ 2 + (z - last.z) ^ 2 >= STUCK_MIN_MOVE_SQ then
+            inst._stuck_n = 0          -- 动过了
+            return
+        end
+
+        inst._stuck_n = (inst._stuck_n or 0) + 1
+        if inst._stuck_n == STUCK_TRIGGER then
+            -- 先试着自救；如果刚试过（10 秒内）又卡住，说明挪一下没用 -> 直接回主人身边
+            local now = GetTime()
+            local recent_try = (now - (inst._stuck_try_time or -100)) < 10
+            inst._stuck_try_time = now
+
+            if recent_try and IsOnLand(lx, lz) then
+                local offset = FindWalkableOffset(Vector3(lx, 0, lz), math.random() * 2 * math.pi, 3, 8, true)
+                if offset ~= nil then
+                    inst.Transform:SetPosition(lx + offset.x, 0, lz + offset.z)
+                    print("[pet-cat] 猫卡住太久，已传送到主人身边")
+                end
+            elseif IsOnLand(x, z) then
+                -- 清掉旧路径，原地找一块能站的地方迈出去（夹在树/火堆/墙缝里最有效）
+                loco:Stop()
+                local offset = FindWalkableOffset(Vector3(x, 0, z), math.random() * 2 * math.pi, 1.5, 8, true)
+                if offset ~= nil then
+                    inst.Transform:SetPosition(x + offset.x, 0, z + offset.z)
+                    print("[pet-cat] 猫卡住了，先自己挪出来（1.5 格）")
+                end
+            elseif IsOnLand(lx, lz) then
+                local offset = FindWalkableOffset(Vector3(lx, 0, lz), math.random() * 2 * math.pi, 3, 8, true)
+                if offset ~= nil then
+                    inst.Transform:SetPosition(lx + offset.x, 0, lz + offset.z)
+                    print("[pet-cat] 猫卡在不可通行的地方，已传送到主人身边")
+                end
+            else
+                print("[pet-cat] 猫卡住了，但主人不在陆地，跳过传送")
             end
         end
     end)
@@ -728,10 +897,13 @@ local function fn()
 
 
     -- ===== petcat_follow_task：直接驱动跟随（行为树的 Follow 实测没生效）=====
+    -- 停靠点相对主人的偏移（PARK_DX 是"画面下方"方向，见下面 _follow_task 的注释）
+    local PARK_DX, PARK_DZ = 0.55, 0
     inst._follow_task = inst:DoPeriodicTask(0.5, function(inst)
         if inst.components == nil or inst.components.health == nil then return end
         if inst.components.health:IsDead() then return end
         if inst._banished or inst._leaving or inst._summoning or inst._fleeing then return end
+        if inst._hugging then return end   -- 撒娇中不要抢 locomotor
         local combat = inst.components.combat
         if combat ~= nil and combat.target ~= nil then return end   -- 战斗中交给战斗逻辑
         local follower = inst.components.follower
@@ -739,11 +911,17 @@ local function fn()
         if leader == nil or not leader:IsValid() then return end
         local loco = inst.components.locomotor
         if loco == nil then return end
-        local d2 = inst:GetDistanceSqToInst(leader)
+        -- 站位稍微偏「画面下方」半格（世界 +x）：
+        -- DST 的世界实体是按 z 排深度的，猫和主人同深度时会输给主人（被挡住一部分），
+        -- 让它默认停在主人身前一点，既不会糊在主人身上，遮挡顺序也稳定。
+        local lx, ly, lz = leader.Transform:GetWorldPosition()
+        local px, py, pz = inst.Transform:GetWorldPosition()
+        local tx, tz = lx + PARK_DX, lz + PARK_DZ
+        local d2 = (px - tx) ^ 2 + (pz - tz) ^ 2
         if d2 > 16 then                       -- 超过 4 格才跟
             -- 关键：已有目的地就不要反复下令（反复 GoToPoint 会重算路径 -> 抖/闪）
             if not loco:HasDestination() then
-                loco:GoToPoint(leader:GetPosition())
+                loco:GoToPoint(Vector3(tx, 0, tz))
             end
         elseif d2 < 4 then                    -- 2 格内停住，避免贴脸抽搐
             if loco:HasDestination() then
@@ -752,6 +930,73 @@ local function fn()
         end
     end)
     -- ===== /petcat_follow_task =====
+
+
+    -- ===== petcat_tailhug：主人站着不动 → 猫跑过来用尾巴卷腿撒娇 =====
+    -- 设计见 docs/pet-cat-tailhug-plan.md
+    -- 三条新动画（tailhug_pre / tailhug_loop / tailhug_pst）还没画，所以先关掉；
+    -- char_full.json 加好这三条、重新打包 petcat_day/night.zip 之后，把 true 打开即可。
+    local TAILHUG_ANIM_READY = true   -- 先用现成 idle 帧（坐姿）上线，尾巴钩美术后补
+    local HUG_STILL_TIME = 8         -- 主人静止多少秒后想撒娇
+    local HUG_STILL_EPS = 0.35       -- 0.5 s 内位移小于这个算"没动"
+    local HUG_NEAR_DIST = 1.2        -- 走到这么近就直接抱住
+    local HUG_MAX_DIST = 12          -- 太远就不专程跑过来了
+    local HUG_COOLDOWN = 20          -- 两次撒娇之间的间隔
+
+    if TAILHUG_ANIM_READY then
+        inst._hug_still = 0
+        inst._hug_last_pos = nil
+        inst._hug_cd_until = 0
+
+        inst._hug_task = inst:DoPeriodicTask(0.5, function(inst)
+            if inst.components == nil or inst.components.health == nil then return end
+            if inst.components.health:IsDead() then return end
+            if inst._banished or inst._leaving or inst._summoning or inst._fleeing then return end
+            local follower = inst.components.follower
+            local leader = follower ~= nil and follower:GetLeader() or nil
+            if leader == nil or not leader:IsValid() or leader:HasTag("playerghost") then return end
+
+            -- 静止检测：只看主人自己的位移
+            local lx, _, lz = leader.Transform:GetWorldPosition()
+            local last = inst._hug_last_pos
+            inst._hug_last_pos = { x = lx, z = lz }
+            if last == nil then return end
+            if (lx - last.x) ^ 2 + (lz - last.z) ^ 2 > HUG_STILL_EPS * HUG_STILL_EPS then
+                inst._hug_still = 0
+                if inst._hugging and inst.sg ~= nil then
+                    inst.sg:GoToState("hug_pst")
+                end
+                return
+            end
+            inst._hug_still = (inst._hug_still or 0) + 0.5
+
+            if inst._hugging then return end
+            if inst._hug_still < HUG_STILL_TIME then return end
+            if GetTime() < (inst._hug_cd_until or 0) then return end
+
+            local combat = inst.components.combat
+            if combat ~= nil and combat.target ~= nil then return end
+            if inst.sg ~= nil and inst.sg:HasStateTag("busy") then return end   -- 睡觉/进食/攻击中让路
+            local d2 = inst:GetDistanceSqToInst(leader)
+            if d2 > HUG_MAX_DIST * HUG_MAX_DIST then return end
+
+            local loco = inst.components.locomotor
+            if loco == nil then return end
+            if d2 > HUG_NEAR_DIST * HUG_NEAR_DIST then
+                -- 走到主人脚前（+x 是画面下方，深度上压在主人之前）
+                if not loco:HasDestination() then
+                    loco:GoToPoint(Vector3(lx + 0.55, 0, lz))
+                end
+                return
+            end
+            if loco:HasDestination() then
+                loco:Stop()
+            end
+            inst._hug_cd_until = GetTime() + HUG_COOLDOWN
+            inst.sg:GoToState("hug")
+        end)
+    end
+    -- ===== /petcat_tailhug =====
 
 
     -- ===== petcat_autotest：游戏内自测（零输入，结果写日志）=====

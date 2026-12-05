@@ -11,7 +11,7 @@ description =
     "· 猫被打死会在设定时间后自己回来（可关闭）。\n\n" ..
     "初版复用原版野猫的美术资源，后续可以把贴图换成你自家猫的花色。"
 author = "dstmods"
-version = "0.1.0"
+version = "1.1.1"
 forumthread = ""
 
 api_version = 10
@@ -40,6 +40,19 @@ configuration_options =
             { description = "600（坦克）", data = 600, hover = "基本不会死" },
         },
         default = 200,
+    },
+    {
+        name = "petcat_armor",
+        label = "猫咪护甲",
+        hover = "猫受到的伤害减免。50% 相当于自带一件猪皮帽，被普通青蛙围攻也不会秒死。",
+        options =
+        {
+            { description = "0%（没护甲）", data = 0 },
+            { description = "25%（轻甲）", data = 25 },
+            { description = "50%（默认）", data = 50, hover = "和猪皮帽一个水平" },
+            { description = "75%（重甲）", data = 75 },
+        },
+        default = 50,
     },
     {
         name = "petcat_damage",

@@ -32,10 +32,11 @@
 | 进食排泄 | 消化 15~25s 后在原地拉一坨 `poop` | ✅ |
 | 睡觉回血 | 脱战 20s + 主人静止 20s 才睡；每 0.5s 回 1 血；主人跑远/挨打/满血即醒 | ✅ |
 | 攻击力 | `50 × (0.3 + 0.7 × 饱食度%)`，即满饱 50、饿到 0 约 15（**不再和生命挂钩**） | ✅ |
+| 护甲 | `health:SetAbsorptionAmount`，默认减免 50%（modinfo 可调 0/25/50/75%），实测 40 点伤害只掉 20 血 | ✅ |
 | 昼夜眼睛 | 白天竖瞳、夜晚圆瞳（两套 build，监听 `phasechanged` 切换 bank/build） | ✅ |
 | 猫项圈 | 世界生成时放在出生门廊旁；捡起召唤/认主，丢地上猫走出视野 | ✅ |
 | 背包槽位 UI | 项圈所在格子显示「心形图标+生命值 / 胃图标+饱食度」 | ⚠️ 待实机确认 |
-| 猫卡住自救 | 不在陆地上 / 超远且连续 3 次未移动 → 传回主人身边 | ✅ |
+| 猫卡住自救 | 判定「想走过去但 3 秒没进展」（不是按距离）：先原地挪 1.5 格，10 秒内再卡就直接传回主人；主人上船时改为跳上同一条船 | ✅ |
 
 ### 1.3 关键数值（可调）
 
@@ -44,7 +45,15 @@
 walkspeed            = 5      -- 玩家 4，原版小动物 6
 SetMaxHealth(200)             -- modinfo 可配
 SetAttackPeriod(2)            -- 猪人是 3
+SetRange(1.4, 1.8)            -- 贴到猎物跟前再挥爪（原来是 2.5/3，看起来像打空气）
+SetAbsorptionAmount(0.5)      -- 护甲：50% 减伤，modinfo 可配
 BASE_DAMAGE = settings.damage -- 默认 50（猪人 33、长矛 34）
+
+-- 跟随停靠点（相对主人）：偏"画面下方"半格，避免和主人同深度时被挡住
+PARK_DX, PARK_DZ = 0.55, 0
+
+-- scripts/stategraphs/SGpetcat.lua
+ATTACK_HIT_FRAC = 0.55        -- 伤害落在 atk 动画 55% 处（爪子拍到目标那一帧）
 
 -- scripts/prefabs/petcat.lua（饥饿/睡觉）
 HUNGER_MAX  = 300
@@ -93,20 +102,82 @@ pet-cat/
 - ✅ 战斗、护主、饥饿分级、饿跑、觅食、喂食、排泄、睡觉逻辑均已实现
 - ✅ 键盘导航进游戏全流程（见 4.2）
 
-### 2.2 待实机确认（**接手后优先做**）
+### 2.2 实机验证结果（2026-11-21，build 762172，`C:\SteamLibrary` 安装）
 
-1. **猫的移动观感**：这一版把逐帧 `Transform:SetPosition` 插值全部删除，改用 `locomotor:GoToPoint`
-   真正走路（此前"幽灵步 + 闪烁"就是两套移动系统互抢位置导致的）。需要在游戏里确认
-   速度与平滑度。
-2. **跟随是否生效**：行为树里已移除 `Follow`/`Wander`，统一由 `petcat.lua` 的 `_follow_task`
-   驱动，2 格内停、4 格外追。
-3. **物品槽双数值 UI**：`modmain.lua` 里的 `AddClassPostConstruct("widgets/itemtile")` 用原版
-   `status_meter` 图集 + `OverrideSymbol("icon", "status_health"/"status_hunger", "icon")` 画两个小图标，
-   需要确认是否正常显示（此前一版出现过"图标错位/多余文字"）。
-4. **项圈丢弃→召回**：丢地上后 `_banished = true` 并清 leader；再次捡起时优先"召回"那只猫
-   （主人 60 格内查找），找不到才新建。
+**这些已经进游戏跑过、有日志/截图证据**（原「待实机确认」4 项全部落地）：
 
-### 2.3 已知风险点
+| 项 | 结果 | 证据 |
+| --- | --- | --- |
+| 移动速度/平滑度 | ✅ 最高 5.0 格/秒、位置跳变 0 次、可见性翻转 0 次 | `[autotest]` 三份报告全 PASS |
+| 跟随 | ✅ 主人瞬移 15 格外 → 猫从 11.8~13.4 格缩短到 0.9~1.9 格 | `[autotest]` + GIF |
+| 物品槽双数值 UI | ✅ 槽位右下角显示饱食度百分比；悬停名字显示「猫项圈（生命 55% ／ 饱食 93%）」。原生 `itemtile` 双图标方案已删（见 2.3） | 截图 + 日志 |
+| 项圈丢弃→召回 | ✅ 丢地 1.2s 后 `_banished=true`，跑到 ~24 格外 `IsVisible()=false`；捡回打日志「召回被遣散的猫」，猫回到 3 格内 | 控制台取值 |
+
+其余实测通过的功能：
+
+- ✅ 落地生成项圈 → 空格拾取 → 生成猫（`[pet-cat] 已在门廊旁放置猫项圈`）
+- ✅ 战斗：`c_spawn("spider")` 后 3 击打死 100 血蜘蛛（饱食 86% 时伤害≈46，与公式吻合），掉落怪物肉
+- ✅ 进食：饱食 45% 时地上放肉 → 自动走过去吃，`DoDelta` 实测 0.50 → 0.58（+8%/块），播 eat 动画（腮帮鼓）
+- ✅ 排泄：吃完 15~25s 后原地生成 `poop`（实测 2 坨）
+- ✅ 饥饿分级台词：`喵…有点饿了。` / `喵！我想吃东西。` 实测触发
+- ✅ 饿跑：饱食归 0 → `_leaving=true` + `Hide()`；约 4 分钟后 `Show()` 且饱食回满
+- ✅ 睡觉回血：受伤后在主人静止时进 `sleep`，`_sleeping=true`，HP 70% → 100%
+- ✅ 死亡/复活：`[pet-cat] 猫死亡 t=1999.4 cause=frog killer=frog respawn=60` → `猫已移除（等待复活）` → 60s 后新猫生成并再跑一次 autotest（全 PASS）
+- ✅ 昼夜眼睛：白天竖瞳 / 夜晚圆瞳，两套 build 切换后贴图正确
+- ✅ 饱食度速率：实测 0.215/秒（≈2.9 游戏日耗尽），与 `HUNGER_RATE` 设计一致
+
+### 2.3 还没验 / 已知问题（下一轮做）
+
+1. **`itemtile` 双图标方案已废弃**（2026-11-21）：实机确认 `AddClassPostConstruct("widgets/itemtile")` 会跑、
+   `item._hp_pct` 在客户端也有值，但自绘的心/胃图标和数字会被物品图标挡住/挤在 64px 的格子里看不清，
+   原版百分比还会被 `SetPercent` 重新显示出来。已删掉这段代码，数值改由**物品名字**承载：
+   `猫项圈（生命 x% ／ 饱食 y%）`（`petcat_token.lua` 的 `displaynamefn`），槽位保留原版百分比。
+2. **护主已验证**（2026-11-21，`debug_aggro = false`）：
+   * 负向对照：猫身边 2.5 格放兔子 → 猫不攻击（`target` 一直是 nil）；
+   * 护主：把 `PETCAT_SETTINGS.aggro_dist` 临时改成 1（关掉"附近自动索敌"），猫放到 20 格外，
+     蜘蛛咬主人一口（HP 100% → 91.3%）→ 猫立刻把蜘蛛设为目标并冲上去打（日志 `[test] 猫发起攻击 -> spider`）。
+   * 注意 `debug_aggro = true` 会盖掉这一切，只在验证攻击链路时临时开。
+3. **真实夜晚没看到猫**：夜晚漆黑，只能靠控制台 `SetAnimState:SetBuild("petcat_night")` 对比贴图；
+   `phasechanged` 钩子只有代码审查。
+4. **数值平衡**：护甲默认 50% 之后，普通青蛙已经打不死猫了；还想更硬就调 `petcat_health` 或 `petcat_armor`。
+5. 测试残留：`save/session_bak_*`（我手动挪开的旧世界）可以删。
+
+### 2.3.1 2026-11-21 第二轮修复（护甲 / 攻击手感 / 层级）
+
+| 问题 | 原因 | 改法 |
+| --- | --- | --- |
+| 太脆，被青蛙打死 | 没有任何减伤 | `health:SetAbsorptionAmount(0.5)` + modinfo 新增「猫咪护甲」0/25/50/75%（默认 50%）。实测 40 点伤害只掉 20 血 |
+| 挥爪像打空气、不跟手 | ① 攻击距离 2.5/3 太远，猫站两个身位外就出手；② 伤害由固定帧 `TimeEvent(1*FRAMES)` 触发，atk 只有 3 帧，等于爪子没抬起来伤害就结算了；③ 出手前不转身 | ① `SetRange(1.4, 1.8)`，贴到猎物跟前再打；② 自己写 attack 状态，用 `GetCurrentAnimationLength() * 0.55` 定时结算（在动画里"拍中"的那一刻）；③ 出手前 `FacePoint(target)` |
+| 站在人面前却被挡住一部分 | DST 世界实体按**世界 z** 排深度（不是屏幕深度），猫和主人同深度时输给先创建的主人；猫体型宽，视觉上"在人群前"和排序不一致 | ① 跟随停靠点改成主人 + `(0.55, 0)`，默认站到"画面下方"半格，深度永远比主人靠前一点；② 碰撞半径 0.4 → 0.5（和原版野猫/兔子一致），不再能钻到主人身体里 |
+
+验证方式：控制台 `print(c.components.health.absorb)`、`c.components.combat.attackrange`、跟随停稳后截图对比遮挡；
+攻击手感用连拍 GIF 看"猫贴到蜘蛛身上 → 挥爪 → 蜘蛛被打退"。
+
+### 2.3.2 卡住检测（2026-11-21，为什么不按距离判断）
+
+实机复现：猫以 `state=walk` + `HasDestination()=true` 顶着两个火堆夹缝原地"走"了 5 秒，位置只动了 0.01 格——
+`locomotor` 不会发现自己被物理碰撞卡住，旧的 `_stuck_task` 又要求"离主人 >16 格"，所以永远救不了。
+
+**判定规则**（`_stuck_task`，1 秒采样一次，连续 3 次才动手）：
+
+| 条件 | 为什么 |
+| --- | --- |
+| 有主人、没死、不在 banished/leaving/summoning/fleeing | 这些状态是"故意待着" |
+| SG 不在 sleep/eat/refuse/attack/hit，且没有 busy 标签 | 站着不动是正常的 |
+| 没有 6 格内的战斗目标 | 打架时本来就会停 |
+| 离主人 > 3 格 | 已经在身边就不用管 |
+| **脚底下不是船，且主人不在船上/海上** | 主人开船走了，猫该做的是等/上船，不是"卡住" |
+| `locomotor:HasDestination()` 为真 | 没在寻路说明 follow_task 还没下令 |
+| 1 秒位移 < 0.15 格 | 真的没动（绕路走位会有明显位移，不会误判） |
+
+**恢复**：第 1 次 → 清路径 + 原地 `FindWalkableOffset` 挪 1.5 格（钻出夹缝）；10 秒内又卡 → 直接传送到主人身边，
+但**先检查主人脚下是陆地**（船/海上不传送，避免把猫丢进海里）。另外 `_water_guard` 也改了：脚下是 `GetPlatformAtPoint`
+（船）就不救；主人不在陆地时改为 `embarker:SetEmbarkable(boat)` + `Embark()` 跳上主人的船。
+
+实测：用 4 个火堆把猫围住 → 日志出现 `[pet-cat] 猫卡住了，先自己挪出来（1.5 格）`，随后自己绕出来回到主人身边；
+正常停在主人旁边不动时不会误报。
+
+### 2.4 已知风险点
 
 - `SGpetcat.lua` 的攻击结算用 `TimeEvent(1 * FRAMES, DoAttack)`；若把 atk 动画改到 <2 帧需同步调整。
 - 猫的 `hero` 类动画没有 run 状态，`ChaseAndAttack(..., walk=true)` 必须以走路方式追击。
@@ -170,50 +241,58 @@ tools/kanim/
 
 | 角色 | 路径 |
 | --- | --- |
-| 源码（唯一真源） | `E:\dev\dstmods\<mod-name>\` |
-| 游戏测试副本 | `E:\SteamLibrary\steamapps\common\Don't Starve Together\mods\<mod-name>\` |
+| 源码（唯一真源） | `D:\dev\dstmods\<mod-name>\`（本机；旧文档写的是 `E:\dev\dstmods`） |
+| 游戏测试副本 | `C:\SteamLibrary\steamapps\common\Don't Starve Together\mods\<mod-name>\`（本机装在 C 盘，E 盘只剩一个空壳目录） |
 
 - **不使用 junction / 符号链接**（删除时易误删源码，Steam 校验也可能清掉）。
 - 同步：`tools/sync-mods.ps1 pet-cat` 或手工 `robocopy /MIR /XD .git`（退出码 1/3 表示成功）。
 - 游戏内只启用**一份**（源码副本与工坊副本同名会出现两行）。
 
-### 4.2 自动化测试（重要结论）
+### 4.2 自动化测试（2026-11-21 更新：鼠标和控制台都能用了）
 
-**鼠标注入在 DST 上不可靠**，已系统性验证：
+**这台机器（build 762172、1920×1080@125%）上 `SetCursorPos` + `mouse_event` 是有效的**，
+菜单、物品栏、地面走路、按钮都能点（旧结论「鼠标注入无效」只适用于更早的环境，别照抄）。
+配套脚本：
 
-| 方法 | 结果 |
-| --- | --- |
-| `SetCursorPos` + `mouse_event` | 光标到位，点击无效 |
-| `SendInput` 绝对/相对 | 同上；相对位移被系统鼠标加速放大 |
-| Interception 驱动级 | 能移动，点击时好时坏；且**曾导致用户键盘失灵需重启**（已禁用） |
-| `PostMessage` WM_LBUTTON | 无效 |
+```powershell
+python tools/dst_io.py state                 # 窗口位置/是否前台
+python tools/dst_io.py shot out.png          # 截图（1:1，含标题栏，坐标直接用截图坐标）
+python tools/dst_io.py click X Y             # 左键；rclick / hover 同理
+python tools/dst_io.py key down enter        # 键盘
+python tools/dst_console.py "print([[hi]])"  # 游戏内控制台（见下）
+```
 
-根因：DST（SDL）只有在窗口**由真实鼠标操作获得"鼠标焦点"**后才处理鼠标事件；
-用 Win32 `SetForegroundWindow`/`AttachThreadInput` 强行切前台只能拿到键盘焦点。
+**进世界流程**（创建游戏 → 世界列表 → 世界设置 → 回到世界）：
+注意大厅页（`LobbyScreen`）如果被识别成手柄模式，会把「返回/出发！」按钮隐藏，点不到；
+用控制台 `TheFrontEnd.screenstack[1].next_button:onclick()` 翻页，翻到衣柜页再点右下「出发！」。
 
-**因此测试走两条路**：
+**控制台怎么打**：`~` 用 `keybd_event` 会被输入法吞掉；必须用 `PostMessage` 发
+`WM_KEYDOWN VK_OEM_3`，再用 `WM_CHAR` 逐字符输入、`VK_RETURN` 执行（`tools/dst_console.py` 已封装）。
+注意 `"` 会被吞，字符串一律写 `[[...]]`。
 
-1. **键盘导航**（可靠）：
-   ```
-   主菜单        Down, Down, Enter  → 世界列表
-   世界列表      Enter              → 世界设置
-   世界设置      Down ×9, Enter     → 回到世界（开始加载）
-   ```
-2. **游戏内自测器**（零输入）：`modmain.lua` 里 `autotest = true` 时，猫生成后自动采样
-   16 秒并写日志：
-   ```
-   [autotest] 最高速度 x 格/秒 → PASS/FAIL
-   [autotest] 位置跳变 x 次     → PASS/FAIL（闪烁）
-   [autotest] 可见性翻转 x 次   → PASS/FAIL（闪烁）
-   [autotest] 跟随结果：缩短 x 格 → PASS/FAIL
-   ```
+**游戏内自测器**（零输入）：`modmain.lua` 里 `autotest = true` 时，猫生成后自动采样
+16 秒并写日志：
 
-控制台调试命令（游戏内按 ` 打开）：
+```
+[autotest] 最高速度 x 格/秒 → PASS/FAIL
+[autotest] 位置跳变 x 次     → PASS/FAIL（闪烁）
+[autotest] 可见性翻转 x 次   → PASS/FAIL（闪烁）
+[autotest] 跟随结果：缩短 x 格 → PASS/FAIL
+```
+
+常用控制台命令：
 
 ```lua
-petcat_debug()          -- 打印 HUD/猫/目标/攻击时间等状态
-c_spawn("petcat_token") -- 手动生成一个项圈
+petcat_debug()                          -- 打印 HUD/猫/目标/攻击时间等状态
+c_spawn("petcat_token")                 -- 手动生成一个项圈
+local c=c_find([[petcat]]) print(c.components.hunger:GetPercent())
+local c=c_find([[petcat]]) local x,y,z=c.Transform:GetWorldPosition()
+    local m=SpawnPrefab([[meat]]) m.Transform:SetPosition(x+0.5,0,z)   -- 喂食测试
+ThePlayer:PushEvent([[respawnfromghost]], {})   -- 变鬼后自救
 ```
+
+**注意**：`TheWorld` 会因窗口失焦自动暂停（日志 `Server Autopaused`），此时游戏时间不走，
+"等 20 秒再判定"之类的测试会被拉长。
 
 ### 4.3 调试开关
 
@@ -231,6 +310,8 @@ autotest    = true    -- true = 猫生成后自动跑 16s 自测并写日志
 tools/
 ├── omni_image.py           # 中转站生图（OpenAI / Gemini 两条路由）
 ├── sync-mods.ps1           # 仓库 → 游戏 mods 目录（robocopy /MIR）
+├── dst_io.py               # 截图 / 点击 / 按键（本机可用，坐标=截图坐标）
+├── dst_console.py          # 往游戏控制台发 Lua 命令（PostMessage + WM_CHAR）
 ├── gui_probe.py            # 截图 + 鼠标准星 + 坐标换算（排查 UI 定位用）
 ├── interception_mouse.py   # 驱动级鼠标（⚠ 仅备用，会干扰真实键鼠）
 ├── focus_dsh.py            # 把 DSH 窗口切前台（任务完成信号）

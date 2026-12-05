@@ -34,7 +34,27 @@ import zipfile
 import numpy as np
 from PIL import Image
 
-TEXCONV = r"E:\SteamLibrary\steamapps\common\Don't Starve Mod Tools\mod_tools\tools\bin\TextureConverter.exe"
+def _find_texconv():
+    """TextureConverter 的位置随 Steam 库变化，这里自动找（也支持环境变量覆盖）。"""
+    import os
+    env = os.environ.get("DST_TEXCONV")
+    if env and os.path.exists(env):
+        return env
+    roots = [
+        r"C:\SteamLibrary\steamapps\common",
+        r"D:\SteamLibrary\steamapps\common",
+        r"E:\SteamLibrary\steamapps\common",
+        r"D:\Program Files (x86)\Steam\steamapps\common",
+        r"C:\Program Files (x86)\Steam\steamapps\common",
+    ]
+    for r in roots:
+        p = os.path.join(r, "Don't Starve Mod Tools", "mod_tools", "tools", "bin", "TextureConverter.exe")
+        if os.path.exists(p):
+            return p
+    raise SystemExit("找不到 TextureConverter.exe，请装 Don't Starve Mod Tools 或设置 DST_TEXCONV")
+
+
+TEXCONV = _find_texconv()
 
 
 def sdbm(s):

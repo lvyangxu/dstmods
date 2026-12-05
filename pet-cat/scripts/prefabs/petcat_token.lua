@@ -305,11 +305,13 @@ local function fn()
     inst.AnimState:PlayAnimation("idle_loop", true)
 
     -- 背包里显示猫的状态：名字上带数值（net 变量同步到客户端）
+    --   血量：这里直接显示；饱食度：物品槽右下角的百分比（finiteuses）也在显示，
+    --   但那个数字太小、有时会被物品图标压住，所以名字里再写一遍，保证一定看得见。
     inst._hp_pct = net_byte(inst.GUID, "petcat_token.hp", "petcatpctdirty")
     inst._hunger_pct = net_byte(inst.GUID, "petcat_token.hunger", "petcatpctdirty")
     inst.displaynamefn = function(inst)
-        -- 名字里只带生命值；饱食度由物品槽的百分比（finiteuses）显示
-        return string.format("猫项圈（生命%d%%）", inst._hp_pct:value())
+        return string.format("猫项圈（生命%d%% ／ 饱食%d%%）",
+            inst._hp_pct:value(), inst._hunger_pct:value())
     end
 
     inst.entity:SetPristine()

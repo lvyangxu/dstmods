@@ -26,15 +26,17 @@ local SETTINGS =
     damage       = GetModConfigData("petcat_damage") or 34,
     aggro_dist   = GetModConfigData("petcat_aggro_dist") or 12,
     respawn_time = GetModConfigData("petcat_respawn_time") or 60, -- 0 = 不复活
+    -- 护甲：0~1，直接走 health:SetAbsorptionAmount（和玩家的护甲是同一套减免）
+    armor        = (GetModConfigData("petcat_armor") or 50) / 100,
     debug_aggro  = false,
-    autotest     = true,   -- 临时：进游戏自动跑自测并写日志
+    autotest     = false,  -- 调试用：true = 猫生成后自动跑 16s 自测并写日志（会瞬移主人，正常游玩请关）
 }
 
 G.PETCAT_SETTINGS = SETTINGS
 
--- 临时调试开关：true = 猫主动攻击附近任何生物（用来快速验证攻击链路）
--- 验证完改回 false 即可
-G.PETCAT_DEBUG_AGGRO = true
+-- 调试开关：true = 猫主动攻击附近任何生物（只用来快速验证攻击链路）
+-- 发布/正常测试必须是 false，否则会盖掉"护主"逻辑，看不出是谁先动手
+G.PETCAT_DEBUG_AGGRO = false
 
 local PET_PREFAB = "petcat"
 
@@ -549,85 +551,3 @@ G.petcat_debug = function()
     print("==================================")
 end
 
---------------------------------------------------------------------------
--- 物品槽自定义 UI：项圈那格画「心形图标 + 生命」和「胃图标 + 饱食」
---   心：status_meter 帧 + OverrideSymbol("icon", "status_health", "icon")
---   胃：status_meter 帧 + OverrideSymbol("icon", "status_hunger", "icon")
---------------------------------------------------------------------------
-local _uianim = require("widgets/uianim")
-local _text = require("widgets/text")
-
-local _anchor_left = G.ANCHOR_LEFT
-local _numberfont = G.NUMBERFONT or G.BODYTEXTFONT
-
-AddClassPostConstruct("widgets/itemtile", function(self)
-    if self.__petcat_slot_ui then
-        return
-    end
-    self.__petcat_slot_ui = true
-
-    local _orig_refresh = self.Refresh
-
-    local function build(tile)
-        if tile._petcat_ui_built then
-            return
-        end
-        tile._petcat_ui_built = true
-
-        local function make_icon(build_name, x, y)
-            local anim = _uianim()
-            local st = anim:GetAnimState()
-            st:SetBank("status_meter")
-            st:SetBuild("status_meter")
-            st:PlayAnimation("frame")
-            st:OverrideSymbol("icon", build_name, "icon")
-            st:Hide("frame")
-            anim:SetScale(0.28, 0.28, 1)
-            anim:SetPosition(x, y, 0)
-            anim:SetClickable(false)
-            tile:AddChild(anim)
-            return anim
-        end
-
-        tile._petcat_hp_icon = make_icon("status_health", -20, -8)
-        tile._petcat_hu_icon = make_icon("status_hunger", -20, -26)
-
-        tile._petcat_hp_text = tile:AddChild(_text(_numberfont, 22))
-        tile._petcat_hp_text:SetPosition(-8, -8, 0)
-        tile._petcat_hp_text:SetHAlign(_anchor_left)
-        tile._petcat_hp_text:SetColour(1, 0.85, 0.85, 1)
-
-        tile._petcat_hu_text = tile:AddChild(_text(_numberfont, 22))
-        tile._petcat_hu_text:SetPosition(-8, -26, 0)
-        tile._petcat_hu_text:SetHAlign(_anchor_left)
-        tile._petcat_hu_text:SetColour(1, 1, 0.8, 1)
-    end
-
-    self.Refresh = function(tile)
-        _orig_refresh(tile)
-        local item = tile ~= nil and tile.item or nil
-        local ours = item ~= nil and item.prefab == "petcat_token"
-            and item._hp_pct ~= nil and item._hunger_pct ~= nil
-
-        if not ours then
-            return
-        end
-        build(tile)
-        -- 隐藏原版那串百分比，用我们自己的
-        if tile.percent ~= nil then
-            tile.percent:Hide()
-        end
-        local hp = _tostring(item._hp_pct:value())
-        local hu = _tostring(item._hunger_pct:value())
-        if tile._petcat_hp_text ~= nil then
-            tile._petcat_hp_text:SetString(hp)
-            tile._petcat_hp_text:Show()
-        end
-        if tile._petcat_hu_text ~= nil then
-            tile._petcat_hu_text:SetString(hu)
-            tile._petcat_hu_text:Show()
-        end
-        if tile._petcat_hp_icon ~= nil then tile._petcat_hp_icon:Show() end
-        if tile._petcat_hu_icon ~= nil then tile._petcat_hu_icon:Show() end
-    end
-end)
