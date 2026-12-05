@@ -1,0 +1,136 @@
+{
+ "bank": "petcat_night",
+ "build": "petcat_night",
+ "symbol": "petcat",
+ "scale": 1.4350000061001595,
+ "animations": [
+  {
+   "name": "idle_loop",
+   "fps": 8,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f000.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f001.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f002.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f003.png"
+   ]
+  },
+  {
+   "name": "walk_loop",
+   "fps": 12,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f004.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f005.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f006.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f007.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f008.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f009.png"
+   ]
+  },
+  {
+   "name": "walk_pre",
+   "fps": 12,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f010.png"
+   ]
+  },
+  {
+   "name": "walk_pst",
+   "fps": 12,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f011.png"
+   ]
+  },
+  {
+   "name": "atk",
+   "fps": 15,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f012.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f013.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f014.png"
+   ]
+  },
+  {
+   "name": "hit",
+   "fps": 10,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f015.png"
+   ]
+  },
+  {
+   "name": "death",
+   "fps": 6,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f016.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f017.png"
+   ]
+  },
+  {
+   "name": "frozen",
+   "fps": 8,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f018.png"
+   ]
+  },
+  {
+   "name": "frozen_loop_pst",
+   "fps": 8,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f019.png"
+   ]
+  },
+  {
+   "name": "electrocute",
+   "fps": 8,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f020.png"
+   ]
+  },
+  {
+   "name": "eat",
+   "fps": 10,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f021.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f022.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f023.png"
+   ]
+  },
+  {
+   "name": "refuse",
+   "fps": 8,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f024.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f025.png"
+   ]
+  },
+  {
+   "name": "sleep",
+   "fps": 4,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f026.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f027.png",
+    "D:\\dev\\dstmods\\dist\\omni\\srcframes_night\\f028.png"
+   ]
+  },
+  {
+   "name": "tailhug_pre",
+   "fps": 8,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\hug_frames\\hug_pre.png"
+   ]
+  },
+  {
+   "name": "tailhug_loop",
+   "fps": 6,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\hug_frames\\hug_loop.png"
+   ]
+  },
+  {
+   "name": "tailhug_pst",
+   "fps": 8,
+   "frames": [
+    "D:\\dev\\dstmods\\dist\\omni\\hug_frames\\hug_pst.png"
+   ]
+  }
+ ]
+}
