@@ -5,7 +5,6 @@
 
 # 例外：mod 需要随仓库分发的动画包
 !pet-cat/anim/*.zip
-!pet-cat/art-archive/**/*.zip
 
 # ===== 临时输出（体积大，不入库）=====
 /dist/
@@ -26,3 +25,6 @@ desktop.ini
 *.log
 notify.log
 gui_state.json
+
+# 历史美术快照 zip：纯构建产物，不入库（需要时用 make_char 重生成）
+pet-cat/art-archive/**/*.zip
